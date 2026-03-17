@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Guía Portugal IA Inteligente</title>
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/mobilenet"></script>
+    <style>
+        :root { --p: #0066cc; --ia: #6f42c1; --a: #ffcc00; }
+        body { font-family: 'Segoe UI', sans-serif; background: #f4f4f4; margin: 0; text-align: center; }
+        .lang-bar { background: #333; padding: 10px; display: flex; justify-content: center; gap: 15px; }
+        .flag { font-size: 1.8rem; cursor: pointer; }
+        .flag.active { border-bottom: 3px solid white; }
+        header { background: var(--p); color: white; padding: 15px; }
+        .contenedor { max-width: 500px; margin: auto; padding: 15px; }
+        .zona-selector { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 15px; }
+        .btn-zona { padding: 10px; border: 2px solid var(--p); border-radius: 10px; background: white; font-weight: bold; cursor: pointer; font-size: 0.8rem; }
+        .btn-zona.active { background: var(--p); color: white; }
+        .camera-box { background: black; border-radius: 15px; overflow: hidden; aspect-ratio: 4/3; margin-bottom: 15px; border: 3px solid var(--ia); }
+        video { width: 100%; height: 100%; object-fit: cover; }
+        #scanBtn { background: var(--ia); color: white; border: none; padding: 18px; border-radius: 50px; width: 100%; font-size: 1.1rem; font-weight: bold; cursor: pointer; }
+        #resultado { display: none; background: white; margin-top: 20px; padding: 20px; border-radius: 15px; border-left: 8px solid var(--a); text-align: left; box-shadow: 0 4px 10px rgba(0,0,0,0.1); }
+    </style>
+</head>
+<body>
+
+<div class="lang-bar">
+    <span onclick="setLang('es')" id="f-es" class="flag active">🇪🇸 ES</span>
+    <span onclick="setLang('ru')" id="f-ru" class="flag">🇷🇺 RU</span>
+</div>
+
+<header>
+    <h1 id="txt-title">Guía Portugal 2026</h1>
+    <p id="txt-subtitle">IA + Historia Local</p>
+</header>
+
+<div class="contenedor">
+    <p style="font-size: 0.9rem; color: #666; margin-bottom: 5px;" id="txt-step1">1. ¿En qué ciudad estáis?</p>
+    <div class="zona-selector">
+        <button class="btn-zona" onclick="selZona('aveiro', this)">🛶 Aveiro</button>
+        <button class="btn-zona" onclick="selZona('obidos', this)">🏰 Óbidos</button>
+        <button class="btn-zona" onclick="selZona('sintra', this)">🌲 Sintra</button>
+        <button class="btn-zona" onclick="selZona('lisboa', this)">🌉 Lisboa</button>
+    </div>
+
+    <div class="camera-box">
+        <video id="video" autoplay playsinline muted></video>
+    </div>
+
+    <button id="scanBtn" onclick="identificar()" disabled>🔍 ESCANEAR Y ESCUCHAR</button>
+
+    <div id="resultado">
+        <h2 id="res-nombre" style="margin:0 0 10px 0; color:var(--p);"></h2>
+        <p id="res-detalle" style="line-height:1.5; margin-bottom:10px;"></p>
+        <div id="res-curio" style="background:#fff9e6; padding:10px; border-radius:8px; font-style: italic; font-size: 0.9rem; border: 1px solid #ffeeba;"></div>
+    </div>
+</div>
+
+<script>
+    let net = null;
+    let zonaActual = 'lisboa'; 
+    let idioma = 'es';
+
+    const historias = {
+        es: {
+            aveiro: { n: "Aveiro", d: "Estás viendo los canales de la Venecia Portuguesa. Esos barcos de colores son los Moliceiros.", c: "Dato: Los dibujos de los barcos suelen tener mensajes satíricos o pícaros." },
+            obidos: { n: "Óbidos", d: "Esta muralla medieval rodea una de las villas más bonitas de Europa, un regalo real para reinas.", c: "Dato: No os vayáis sin beber Ginjinha en vaso de chocolate." },
+            sintra: { n: "Sintra", d: "Aquí los palacios como el Da Pena o la Regaleira parecen sacados de un cuento de hadas.", c: "Dato: La niebla de Sintra es famosa, le da un aire de misterio único." },
+            lisboa: { n: "Lisboa", d: "La ciudad de las siete colinas. Ese gran puente o la Torre de Belém marcan la historia de los navegantes.", c: "Dato: El puente es casi gemelo del de San Francisco en Estados Unidos." },
+            reloj: { n: "Reloj", d: "¡Veo un reloj! Muy bien, estamos comprobando que la IA funciona. Ahora apunta a un monumento.", c: "Dato: En Portugal el tiempo pasa más lento, disfrutad de cada minuto." },
+            objeto: { n: "Objeto Detectado", d: "La IA reconoce algo común. Para la historia de Portugal, seleccionad primero la ciudad arriba.", c: "Consejo: Apunta a la arquitectura del edificio." }
+        },
+        ru: {
+            aveiro: { n: "Авейру", d: "Вы видите каналы 'Португальской Венеции'. Эти цветные лодки называются Молисейруш.", c: "Факт: Рисунки на лодках часто содержат сатиру или шутки." },
+            obidos: { n: "Обидуш", d: "Эта средневековая стена окружает один из красивейших городов Европы, подарок короля королеве.", c: "Факт: Обязательно попробуйте ликер Жинжинья в шоколадном стаканчике." },
+            sintra: { n: "Синтра", d: "Здешние дворцы, такие как Пена или Регалейра, кажутся сошедшими со страниц сказок.", c: "Факт: Туманы Синтры знамениты, они придают городу уникальную атмосферу тайны." },
+            lisboa: { n: "Лиссабон", d: "Город на семи холмах. Этот большой мост или башня Белен отмечают историю великих мореплавателей.", c: "Факт: Этот мост почти близнец моста в Сан-Франциско." },
+            reloj: { n: "Часы", d: "Я вижу часы! Отлично, мы проверили, что ИИ работает. Теперь направьте на памятник.", c: "Факт: В Португалии время течет медленнее, наслаждайтесь каждой минутой." },
+            objeto: { n: "Объект обнаружен", d: "ИИ распознает обычный предмет. Для истории Португалии сначала выберите город выше.", c: "Совет: Направьте камеру на архитектуру здания." }
+        }
+    };
+
+    async function cargar() {
+        net = await mobilenet.load();
+        document.getElementById('scanBtn').disabled = false;
+        iniciarCam();
+    }
+
+    async function iniciarCam() {
+        try {
+            const s = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } });
+            document.getElementById('video').srcObject = s;
+        } catch (e) {
+            const s = await navigator.mediaDevices.getUserMedia({ video: true });
+            document.getElementById('video').srcObject = s;
+        }
+    }
+
+    function selZona(z, btn) {
+        zonaActual = z;
+        document.querySelectorAll('.btn-zona').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+    }
+
+    function setLang(l) {
+        idioma = l;
+        document.getElementById('f-es').classList.toggle('active', l === 'es');
+        document.getElementById('f-ru').classList.toggle('active', l === 'ru');
+        document.getElementById('txt-title').innerText = l === 'es' ? "Guía Portugal 2026" : "Гид Португалия 2026";
+    }
+
+    async function identificar() {
+        const res = await net.classify(document.getElementById('video'));
+        const top = res[0].className.toLowerCase();
+        
+        let info;
+        if (top.includes('clock') || top.includes('watch')) {
+            info = historias[idioma]['reloj'];
+        } else if (top.includes('castle') || top.includes('palace') || top.includes('monument') || top.includes('church') || top.includes('building') || top.includes('bridge')) {
+            info = historias[idioma][zonaActual];
+        } else {
+            info = historias[idioma]['objeto'];
+        }
+
+        document.getElementById('res-nombre').innerText = info.n;
+        document.getElementById('res-detalle').innerText = info.d;
+        document.getElementById('res-curio').innerText = info.c;
+        document.getElementById('resultado').style.display = 'block';
+
+        window.speechSynthesis.cancel();
+        const msg = new SpeechSynthesisUtterance(info.n + ". " + info.d);
+        msg.lang = idioma === 'es' ? 'es-ES' : 'ru-RU';
+        window.speechSynthesis.speak(msg);
+    }
+
+    cargar();
+</script>
+</body>
+</html>
